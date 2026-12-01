@@ -11,6 +11,7 @@ import Login from "./Animation/Login";
 import Healthcare from "./Animation/Healthcare";
 import Directors from "./Animation/Directors";
 import DirectorsTree from "./Animation/DirectorsTree";
+import lucky from "./Animation/lucky"
 
 export default function App() {
   return (
@@ -24,6 +25,7 @@ export default function App() {
                     <Route path="/health" element={<Healthcare />} />
                     <Route path="/direct" element={<Directors />} />
                     <Route path="/directtree" element={<DirectorsTree />} />
+                    <Route path="/lucky" element={<lucky />} />
 
 
         </Routes>
