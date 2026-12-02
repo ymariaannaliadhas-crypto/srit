@@ -2,18 +2,21 @@
  * lucky.jsx — Sellvam "Lucky Draw"
  * -------------------------------------------------------------
  * Setup:   npm i gsap
- * Usage:   import LuckyDraw from "./lucky";
+ * Usage:   <Route path="/luck" element={<Lucky />} />
  *
- *   // 1) pass users you already have (logged-in Sellvam users)
- *   <LuckyDraw users={loggedInUsers} />
+ * Members come from the Sellvam API. Put these in .env (project root,
+ * then restart npm start):
  *
- *   // 2) or let it fetch them from your API
- *   <LuckyDraw apiUrl="https://your-api.com/users/logged-in"
- *              fetchOptions={{ headers: { Authorization: "Bearer ..." } }} />
+ *   REACT_APP_SELLVAM_LOGIN_URL=https://coreapi.sellvam.com/auth/login
+ *   REACT_APP_SELLVAM_USERS_URL=https://coreapi.sellvam.com/user-profiles/
+ *   REACT_APP_SELLVAM_USERNAME=your_username
+ *   REACT_APP_SELLVAM_PASSWORD=your_password
  *
- * Each user needs a unique id and a name. Common field names
- * (id/_id/userId, name/fullName/username, phone/mobile/email) are
- * detected automatically; for anything else pass mapUser:
+ * The page logs in (POST), takes the token, then loads members (GET).
+ * You can also override any of it with props: loginUrl, loginBody, apiUrl,
+ * fetchOptions, or pass your own list with users={[...]}.
+ *
+ * If your member fields are named differently, pass mapUser:
  *   mapUser={(u) => ({ id: u.uid, name: u.profile.name, contact: u.mobileNo })}
  *
  * Rules: every person is counted once (duplicates by id are removed)
@@ -23,14 +26,15 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 
-/* ---------- demo data (used only when no users / apiUrl are given) ---------- */
-const DEMO_USERS = [
-  "Arun Kumar", "Priya Lakshmi", "Karthik Raja", "Divya Bharathi", "Mohammed Irfan",
-  "Sneha Raghavan", "Vignesh Subramani", "Anitha Selvam", "Ramesh Babu", "Meena Sundaram",
-  "Suresh Kannan", "Kavya Nair", "Harish Venkat", "Deepa Murugan", "Naveen Chandran",
-  "Lavanya Iyer", "Gokul Prasad", "Swathi Ramesh", "Bala Murali", "Fathima Begum",
-  "Santhosh Raj", "Janani Devi", "Prakash Mani", "Revathi Gopal",
-].map((name, i) => ({ id: `demo-${i}`, name, contact: `98${String(40000000 + i * 137311).slice(0, 8)}` }));
+/* ---------- API settings (read from .env, can be overridden with props) ---------- */
+const ENV = {
+  loginUrl: process.env.REACT_APP_SELLVAM_LOGIN_URL,
+  apiUrl: process.env.REACT_APP_SELLVAM_USERS_URL,
+  loginBody: {
+    username: process.env.REACT_APP_SELLVAM_USERNAME,
+    password: process.env.REACT_APP_SELLVAM_PASSWORD,
+  },
+};
 
 /* ---------- helpers ---------- */
 const defaultMap = (u) => ({
@@ -73,7 +77,15 @@ const randInt = (n) => {
 };
 
 /* ---------- component ---------- */
-export default function LuckyDraw({ users, apiUrl, fetchOptions, mapUser = defaultMap, logoSrc = LOGO }) {
+export default function LuckyDraw({
+  users,
+  apiUrl = ENV.apiUrl,
+  fetchOptions,
+  loginUrl = ENV.loginUrl,
+  loginBody = ENV.loginBody,
+  mapUser = defaultMap,
+  logoSrc = LOGO,
+}) {
   const rootRef = useRef(null);
   const curtainL = useRef(null);
   const curtainR = useRef(null);
@@ -96,24 +108,42 @@ export default function LuckyDraw({ users, apiUrl, fetchOptions, mapUser = defau
   const [prize, setPrize] = useState("");
   const [status, setStatus] = useState("");
 
-  const isDemo = !users && !apiUrl;
-
-  /* load users from the API when apiUrl is given */
+  /* log in (optional) then load users from the API */
   useEffect(() => {
     if (!apiUrl) return;
     let cancelled = false;
-    fetch(apiUrl, fetchOptions)
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then((data) => { if (!cancelled) setFetched(Array.isArray(data) ? data : data.users ?? data.data ?? []); })
-      .catch((e) => { if (!cancelled) setLoadError(`Could not load members (${e.message}). Check the API address and try again.`); });
+    const run = async () => {
+      try {
+        const headers = { ...(fetchOptions?.headers || {}) };
+        if (loginUrl) {
+          const lr = await fetch(loginUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(loginBody),
+          });
+          if (!lr.ok) throw new Error(`Login failed, HTTP ${lr.status}`);
+          const ld = await lr.json();
+          const token = ld.access_token ?? ld.accessToken ?? ld.token ?? ld.data?.access_token ?? ld.data?.token;
+          if (!token) throw new Error("No token found in the login response");
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const r = await fetch(apiUrl, { ...fetchOptions, headers });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const data = await r.json();
+        if (!cancelled) setFetched(Array.isArray(data) ? data : data.users ?? data.data ?? data.results ?? []);
+      } catch (e) {
+        if (!cancelled) setLoadError(`Could not load members (${e.message}).`);
+      }
+    };
+    run();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiUrl]);
 
   const allUsers = useMemo(
-    () => normalise(isDemo ? DEMO_USERS : users ?? fetched ?? [], mapUser),
+    () => normalise(users ?? fetched ?? [], mapUser),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [users, fetched, isDemo]
+    [users, fetched]
   );
   const wonIds = useMemo(() => new Set(winners.map((w) => w.user.id)), [winners]);
   const pool = useMemo(() => allUsers.filter((u) => !wonIds.has(u.id)), [allUsers, wonIds]);
@@ -273,6 +303,7 @@ export default function LuckyDraw({ users, apiUrl, fetchOptions, mapUser = defau
   const noPool = pool.length === 0 && allUsers.length > 0;
   const buttonLabel =
     phase === "drawing" ? "Drawing…"
+    : allUsers.length === 0 ? "No members loaded"
     : noPool ? "Everyone has been drawn"
     : winners.length ? "Draw next winner"
     : "Draw winner";
@@ -315,8 +346,9 @@ export default function LuckyDraw({ users, apiUrl, fetchOptions, mapUser = defau
 
             <p className="lk-count">
               {loadError ? loadError
-                : (apiUrl && fetched === null) ? "Loading members…"
-                : `${pool.length} of ${allUsers.length} members still in the draw${isDemo ? " (sample names — connect your users)" : ""}`}
+                : (!users && !apiUrl) ? "No API address set. Add the REACT_APP_SELLVAM_ values to .env and restart npm start."
+                : (!users && fetched === null) ? "Loading members…"
+                : `${pool.length} of ${allUsers.length} members still in the draw`}
             </p>
 
             <div className="lk-controls">

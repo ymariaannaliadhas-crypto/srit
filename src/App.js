@@ -11,8 +11,7 @@ import Login from "./Animation/Login";
 import Healthcare from "./Animation/Healthcare";
 import Directors from "./Animation/Directors";
 import DirectorsTree from "./Animation/DirectorsTree";
-import lucky from "./Animation/lucky"
-
+import Lucky from "./Animation/lucky";
 export default function App() {
   return (
     <BrowserRouter>
@@ -25,9 +24,19 @@ export default function App() {
                     <Route path="/health" element={<Healthcare />} />
                     <Route path="/direct" element={<Directors />} />
                     <Route path="/directtree" element={<DirectorsTree />} />
-                    <Route path="/lucky" element={<lucky />} />
-
-
+<Route
+  path="/luck"
+  element={
+    <Lucky
+      loginUrl={process.env.REACT_APP_SELLVAM_LOGIN_URL}
+      loginBody={{
+        username: process.env.REACT_APP_SELLVAM_USERNAME,
+        password: process.env.REACT_APP_SELLVAM_PASSWORD,
+      }}
+      apiUrl={process.env.REACT_APP_SELLVAM_USERS_URL}
+    />
+  }
+/>
         </Routes>
       </CartProvider>
     </BrowserRouter>
